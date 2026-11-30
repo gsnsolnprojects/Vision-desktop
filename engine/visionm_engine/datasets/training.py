@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -85,9 +86,23 @@ class TrainingManager:
         self.store = store
         self.base_dir = data_dir / "base_models"
         self.base_dir.mkdir(parents=True, exist_ok=True)
+        self._seed_base_models()
         self.register_model = register_model
         self._job: TrainingJob | None = None
         self._lock = threading.Lock()
+
+    def _seed_base_models(self) -> None:
+        """Copy the starting models shipped with the installer into the cache, so training works offline."""
+        seed = os.environ.get("VISIONM_BASE_MODELS_SEED")
+        if not seed or not Path(seed).is_dir():
+            return
+        for f in Path(seed).glob("*.pt"):
+            dest = self.base_dir / f.name
+            if not dest.is_file():
+                try:
+                    shutil.copy2(f, dest)
+                except OSError as exc:
+                    log.warning("Could not copy base model %s: %s", f.name, exc)
 
     @property
     def active(self) -> TrainingJob | None:

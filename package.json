@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test:engine": "cd engine && .venv/Scripts/python -m pytest -q",
     "prepare:python": "node scripts/prepare-python.mjs",
-    "dist": "npm run build && npm run prepare:python && electron-builder --win --x64 --publish never"
+    "dist": "npm run build && npm run prepare:python && npm run prepare:models && electron-builder --win --x64 --publish never",
+    "prepare:models": "node scripts/prepare-base-models.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.2.0",
@@ -80,6 +81,10 @@
       {
         "from": "engine/requirements.lock",
         "to": "engine/requirements.lock"
+      },
+      {
+        "from": "build/base_models",
+        "to": "base_models"
       }
     ],
     "win": {

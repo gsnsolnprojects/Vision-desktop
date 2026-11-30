@@ -91,7 +91,7 @@ export class EngineManager extends EventEmitter {
     try {
       proc = spawn(cmd, fullArgs, {
         cwd,
-        env: { ...process.env, VISIONM_ENGINE_TOKEN: this.token, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", ...(app.isPackaged ? { PYTHONPATH: this.runtime.engineCodeDir } : {}) },
+        env: { ...process.env, VISIONM_ENGINE_TOKEN: this.token, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8", ...(app.isPackaged ? { PYTHONPATH: this.runtime.engineCodeDir, VISIONM_BASE_MODELS_SEED: join(process.resourcesPath, "base_models") } : {}) },
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
       });

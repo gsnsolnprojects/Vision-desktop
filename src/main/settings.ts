@@ -5,7 +5,7 @@ import { app } from "electron";
 import type { AppSettings } from "../shared/ipc";
 
 const DEFAULTS: AppSettings = {
-  apiBaseUrl: import.meta.env.VITE_DEFAULT_API_BASE_URL || "http://localhost:3000/api",
+  apiBaseUrl: import.meta.env.VITE_DEFAULT_API_BASE_URL || "https://api.gsnsoln.in/api",
   stationName: hostname(),
   startFullscreen: false,
   uploadEnabled: false,

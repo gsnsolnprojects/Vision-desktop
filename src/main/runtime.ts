@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { app } from "electron";
 import log from "./log";
 import type { RuntimeSetup } from "../shared/ipc";
@@ -17,6 +17,31 @@ import type { RuntimeSetup } from "../shared/ipc";
  */
 
 const MIN_FREE_BYTES = 12 * 1024 ** 3; // download + unpacked runtime + headroom
+
+/** Folder name of the offline runtime pack (all pinned wheels), made with `pip wheel --no-deps -r requirements.lock`. */
+export const OFFLINE_PACK_NAME = "VisionM-Runtime-Wheels";
+
+/** Looks for the offline pack at the root of any drive (USB stick), in Desktop / Downloads / Documents, or next to the app. */
+export function findOfflinePack(): string | null {
+  const places: string[] = [];
+  for (const d of ["desktop", "downloads", "documents"] as const) {
+    try {
+      places.push(join(app.getPath(d), OFFLINE_PACK_NAME));
+    } catch {
+      /* folder not available */
+    }
+  }
+  places.push(join(dirname(app.getPath("exe")), OFFLINE_PACK_NAME));
+  for (let c = 67; c <= 90; c++) places.push(`${String.fromCharCode(c)}:\\${OFFLINE_PACK_NAME}`); // C: .. Z:
+  for (const p of places) {
+    try {
+      if (existsSync(p) && readdirSync(p).some((f) => /^torch-.*\.whl$/i.test(f))) return p;
+    } catch {
+      /* drive not ready */
+    }
+  }
+  return null;
+}
 
 interface Marker {
   lockHash: string;
@@ -109,10 +134,31 @@ export class RuntimeManager extends EventEmitter {
         await this.run(this.basePython, ["-m", "venv", this.venv], write);
       }
 
+      // Offline pack (USB stick / copied folder): install from local files, no internet needed.
+      let offlineDone = false;
+      const pack = findOfflinePack();
+      if (pack) {
+        this.update({ phase: "installing", message: "Installing AI components from the offline pack…", detail: pack });
+        write(`Offline pack found: ${pack}`);
+        try {
+          await this.run(
+            this.python,
+            ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--progress-bar", "off", "--no-deps",
+              "--no-index", "--find-links", pack, "-r", this.lockFile],
+            write,
+            (line) => this.onPipLine(line),
+          );
+          offlineDone = true;
+        } catch (err) {
+          // Incomplete pack: fall back to the internet download.
+          write(`Offline install failed, trying the internet: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+
       // Factory networks drop out: pip retries each request, and the whole step is retried a few times.
       // Already-downloaded files are reused from pip's cache, so a retry only fetches what's missing.
       const ATTEMPTS = 4;
-      for (let attempt = 1; ; attempt++) {
+      for (let attempt = 1; !offlineDone; attempt++) {
         this.update({
           phase: "downloading",
           message: attempt === 1 ? "Downloading AI components (about 4 GB, one time only)…" : `Connection problem — retrying (attempt ${attempt} of ${ATTEMPTS})…`,

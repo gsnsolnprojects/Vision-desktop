@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
-import { Boxes, Cpu, FileBarChart2, Loader2, LogOut, Radio, Settings, SlidersHorizontal } from "lucide-react";
+import { Boxes, Cpu, Database, FileBarChart2, Loader2, LogOut, Radio, Settings, SlidersHorizontal } from "lucide-react";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { StationProvider, useStation } from "@/lib/station";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { ModelsPage } from "@/pages/ModelsPage";
 import { RunSetupPage } from "@/pages/RunSetupPage";
 import { LivePage } from "@/pages/LivePage";
 import { ReportsPage } from "@/pages/ReportsPage";
+import { DatasetsPage } from "@/pages/DatasetsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { EngineBanner } from "@/components/EngineBanner";
 import { RuntimeSetupScreen } from "@/components/RuntimeSetupScreen";
@@ -17,7 +18,7 @@ import { useEngine } from "@/lib/engine";
 import { GpuWarningBanner } from "@/components/GpuWarningBanner";
 import { StorageWarningBanner } from "@/components/StorageWarningBanner";
 
-export type Page = "live" | "setup" | "models" | "reports" | "settings";
+export type Page = "live" | "setup" | "models" | "datasets" | "reports" | "settings";
 
 export default function App() {
   const { info } = useEngine();
@@ -64,6 +65,7 @@ const NAV: { id: Page; label: string; icon: typeof Radio }[] = [
   { id: "live", label: "Live Inspection", icon: Radio },
   { id: "setup", label: "Run Setup", icon: SlidersHorizontal },
   { id: "models", label: "Models", icon: Boxes },
+  { id: "datasets", label: "Datasets & Training", icon: Database },
   { id: "reports", label: "Reports", icon: FileBarChart2 },
   { id: "settings", label: "Settings", icon: Settings },
 ];
@@ -111,6 +113,12 @@ function Shell() {
               <Icon className="h-4 w-4" />
               <span className="flex-1 text-left">{label}</span>
               {id === "live" && running && <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />}
+              {id === "datasets" && status?.training && (
+                <span className="flex items-center gap-1 text-[10px] text-primary" title={status.training.message}>
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  {status.training.epoch}/{status.training.epochs}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -149,6 +157,7 @@ function Shell() {
           {page === "live" && <LivePage onNavigate={setPage} />}
           {page === "setup" && <RunSetupPage onNavigate={setPage} />}
           {page === "models" && <ModelsPage onNavigate={setPage} />}
+          {page === "datasets" && <DatasetsPage onNavigate={setPage} />}
           {page === "reports" && <ReportsPage />}
           {page === "settings" && <SettingsPage />}
         </div>

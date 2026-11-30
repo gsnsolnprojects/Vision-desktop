@@ -118,3 +118,53 @@ class LibraryModelInfo(ApiModel):
     company: str | None = None
     project: str | None = None
     project_id: str | None = None
+
+
+# ---------- datasets / training ----------
+
+
+class DatasetCreateRequest(ApiModel):
+    name: str = Field(..., max_length=60)
+    classes: list[str] = Field(default_factory=list, max_length=100)
+
+
+class NameRequest(ApiModel):
+    name: str = Field(..., max_length=60)
+
+
+class BoxModel(ApiModel):
+    cls: int = Field(..., ge=0, le=999)
+    cx: float = Field(..., ge=0, le=1)
+    cy: float = Field(..., ge=0, le=1)
+    w: float = Field(..., ge=0, le=1)
+    h: float = Field(..., ge=0, le=1)
+
+
+class LabelsRequest(ApiModel):
+    # None = mark as not labelled; [] = labelled, no objects
+    boxes: list[BoxModel] | None = None
+
+
+class ImportImagesRequest(ApiModel):
+    paths: list[str] = Field(..., max_length=5000)
+
+
+class AugmentationChoice(ApiModel):
+    augmentations: dict[str, bool] = Field(default_factory=dict)
+
+
+class BuildStartRequest(ApiModel):
+    val_percent: int = Field(20, ge=0, le=50)
+    target_train: int = Field(1000, ge=1, le=50000)
+    augmentations: dict[str, bool] = Field(default_factory=dict)
+    seed: int = 0
+
+
+class TrainStartRequest(ApiModel):
+    build_id: str
+    base: Literal["yolov8s"] = "yolov8s"
+    epochs: int = Field(100, ge=1, le=1000)
+    imgsz: int = Field(640, ge=320, le=1280)
+    batch: int = Field(-1, ge=-1, le=128)  # -1 = automatic
+    patience: int = Field(30, ge=0, le=500)
+    model_name: str | None = Field(None, max_length=60)

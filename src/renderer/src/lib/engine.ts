@@ -148,7 +148,116 @@ export interface EngineStatus {
   run: ActiveRun | null;
   storage?: StorageStatus;
   sync: { enabled: boolean; signedIn: boolean; pendingRuns: number; lastError: string | null; lastSuccessAt: string | null };
+  training?: { id: string; datasetId: string; status: string; epoch: number; epochs: number; message: string } | null;
   preview?: { cameraId: string; status: string; error: string | null; resolution: [number, number]; pixelFormat: string | null; warning: string | null } | null;
+}
+
+// ---------- datasets / training ----------
+
+export interface DatasetSummary {
+  id: string;
+  name: string;
+  classes: string[];
+  createdAt: string;
+  updatedAt: string;
+  imageCount: number;
+  labelledCount: number;
+}
+
+export interface DatasetImage {
+  id: string;
+  labelled: boolean;
+  boxCount: number;
+}
+
+/** Normalised YOLO box (0..1, centre + size). */
+export interface LabelBox {
+  cls: number;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+}
+
+export interface AugmentationInfo {
+  key: string;
+  label: string;
+  description: string;
+  default: boolean;
+}
+
+export interface SplitPreview {
+  classes: string[];
+  trainImages: number;
+  valImages: number;
+  /** Photos containing each class, per split. */
+  trainPhotos: number[];
+  valPhotos: number[];
+}
+
+export interface BuildInfo {
+  id: string;
+  createdAt: string;
+  classes: string[];
+  trainImages: number;
+  trainOriginals: number;
+  valImages: number;
+  augmentations: Record<string, boolean>;
+  valPercent: number;
+}
+
+export interface BuildJob {
+  id: string;
+  status: "running" | "done" | "failed" | "cancelled";
+  progress: number;
+  done: number;
+  total: number;
+  message: string;
+  error: string | null;
+  result: BuildInfo | null;
+}
+
+export interface EpochStat {
+  epoch: number;
+  epochs: number;
+  seconds?: number;
+  mAP50?: number | null;
+  mAP5095?: number | null;
+  precision?: number | null;
+  recall?: number | null;
+  boxLoss?: number | null;
+  clsLoss?: number | null;
+  valBoxLoss?: number | null;
+}
+
+export interface TrainingJob {
+  id: string;
+  datasetId: string;
+  status: "starting" | "running" | "done" | "failed" | "cancelled" | "interrupted";
+  message: string;
+  error: string | null;
+  epoch: number;
+  epochs: number;
+  batch: number;
+  batches: number;
+  progress: number;
+  history: EpochStat[];
+  bestMAP50: number | null;
+  etaSeconds: number | null;
+  params: { epochs: number; imgsz: number; batch: number; patience: number; modelName?: string | null; buildId: string; classes?: string[] };
+  modelId: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  canResume?: boolean;
+}
+
+export interface TrainParams {
+  buildId: string;
+  epochs: number;
+  imgsz: number;
+  batch: number;
+  patience: number;
+  modelName?: string | null;
 }
 
 /** An image control the camera supports (exposure, gain, white balance, ...). */
@@ -310,6 +419,44 @@ export class EngineClient {
   storage = () => this.request<StorageStatus>("GET", "/storage");
   setRetention = (retentionDays: number) => this.request<StorageStatus>("PUT", "/storage/config", { retentionDays });
   cleanupStorage = () => this.request<StorageStatus>("POST", "/storage/cleanup");
+  // ----- datasets -----
+  datasets = () => this.request<{ datasets: DatasetSummary[] }>("GET", "/datasets").then((r) => r.datasets);
+  createDataset = (name: string, classes: string[]) =>
+    this.request<{ dataset: DatasetSummary }>("POST", "/datasets", { name, classes }).then((r) => r.dataset);
+  dataset = (id: string) => this.request<{ dataset: DatasetSummary; classCounts: { classes: string[]; boxes: number[] } }>("GET", `/datasets/${id}`);
+  renameDataset = (id: string, name: string) => this.request<{ dataset: DatasetSummary }>("PATCH", `/datasets/${id}`, { name }).then((r) => r.dataset);
+  deleteDataset = (id: string) => this.request("DELETE", `/datasets/${id}`);
+  addClass = (id: string, name: string) => this.request<{ dataset: DatasetSummary }>("POST", `/datasets/${id}/classes`, { name }).then((r) => r.dataset);
+  renameClass = (id: string, index: number, name: string) =>
+    this.request<{ dataset: DatasetSummary }>("PATCH", `/datasets/${id}/classes/${index}`, { name }).then((r) => r.dataset);
+  deleteClass = (id: string, index: number) => this.request<{ dataset: DatasetSummary }>("DELETE", `/datasets/${id}/classes/${index}`).then((r) => r.dataset);
+  datasetImages = (id: string) => this.request<{ images: DatasetImage[] }>("GET", `/datasets/${id}/images`).then((r) => r.images);
+  captureImage = (id: string) => this.request<{ image: DatasetImage }>("POST", `/datasets/${id}/capture`).then((r) => r.image);
+  importImages = (id: string, paths: string[]) =>
+    this.request<{ added: DatasetImage[]; skipped: string[] }>("POST", `/datasets/${id}/import`, { paths });
+  deleteImage = (id: string, imgId: string) => this.request("DELETE", `/datasets/${id}/images/${imgId}`);
+  getLabels = (id: string, imgId: string) => this.request<{ labelled: boolean; boxes: LabelBox[] }>("GET", `/datasets/${id}/images/${imgId}/labels`);
+  putLabels = (id: string, imgId: string, boxes: LabelBox[] | null) =>
+    this.request<{ labelled: boolean; boxes: LabelBox[] }>("PUT", `/datasets/${id}/images/${imgId}/labels`, { boxes });
+  augmentations = () => this.request<{ augmentations: AugmentationInfo[] }>("GET", "/augmentations").then((r) => r.augmentations);
+  augmentPreview = (id: string, augmentations: Record<string, boolean>) =>
+    this.request<{ samples: string[] }>("POST", `/datasets/${id}/augment/preview`, { augmentations }).then((r) => r.samples);
+  splitPreview = (id: string, valPercent: number) => this.request<SplitPreview>("GET", `/datasets/${id}/split-preview?valPercent=${valPercent}`);
+  builds = (id: string) => this.request<{ builds: BuildInfo[] }>("GET", `/datasets/${id}/builds`).then((r) => r.builds);
+  startBuild = (id: string, req: { valPercent: number; targetTrain: number; augmentations: Record<string, boolean> }) =>
+    this.request<{ job: BuildJob }>("POST", `/datasets/${id}/builds`, req).then((r) => r.job);
+  buildJob = (jobId: string) => this.request<{ job: BuildJob }>("GET", `/jobs/build/${jobId}`).then((r) => r.job);
+  cancelBuild = (jobId: string) => this.request("POST", `/jobs/build/${jobId}/cancel`);
+  trainings = (id: string) => this.request<{ trainings: TrainingJob[] }>("GET", `/datasets/${id}/trainings`).then((r) => r.trainings);
+  startTraining = (id: string, p: TrainParams) => this.request<{ job: TrainingJob }>("POST", `/datasets/${id}/trainings`, p).then((r) => r.job);
+  resumeTraining = (id: string, trainId: string) =>
+    this.request<{ job: TrainingJob }>("POST", `/datasets/${id}/trainings/${trainId}/resume`).then((r) => r.job);
+  currentTraining = () => this.request<{ job: TrainingJob | null }>("GET", "/training").then((r) => r.job);
+  stopTraining = () => this.request("POST", "/training/stop");
+  datasetImageUrl(id: string, imgId: string, thumb = false): string {
+    return `${this.baseUrl}/datasets/${id}/images/${imgId}/file?thumb=${thumb}&t=${this.token}`;
+  }
+
   /** Sizes / top frame rates the camera supports, or null if it can't report them. */
   cameraModes = (cameraId: string, name?: string) =>
     this.request<{ modes: CameraMode[] | null }>("GET", `/cameras/modes?cameraId=${encodeURIComponent(cameraId)}${name ? `&name=${encodeURIComponent(name)}` : ""}`).then((r) => r.modes);

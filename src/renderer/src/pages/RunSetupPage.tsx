@@ -30,6 +30,7 @@ import {
   type Precision,
   type RunPreset,
 } from "@/lib/presets";
+import { GuideColorPicker } from "@/components/GuideColorPicker";
 import { useStation } from "@/lib/station";
 import { CameraCheckDialog } from "@/components/CameraCheckDialog";
 import { CameraPreview } from "@/components/CameraPreview";
@@ -183,7 +184,7 @@ export function RunSetupPage({ onNavigate }: { onNavigate: (p: Page) => void }) 
     setApplyNonce((n) => n + 1);
     setPrecision(p.precision);
     setLive(p.live);
-    setDisplay(p.display ?? DEFAULT_DISPLAY);
+    setDisplay({ ...DEFAULT_DISPLAY, ...(p.display ?? {}) });
   };
 
   const camera = cameras.find((c) => c.id === cameraId);
@@ -658,6 +659,10 @@ export function RunSetupPage({ onNavigate }: { onNavigate: (p: Page) => void }) 
                         <span className="tabular text-xs text-muted-foreground">{live.centerGuidePercent}%</span>
                       </div>
                       <Slider disabled={locked} min={40} max={95} step={1} value={[live.centerGuidePercent]} onValueChange={([v]) => setLive((l) => ({ ...l, centerGuidePercent: v }))} />
+                      <div className="flex items-center justify-between pt-1">
+                        <Label className="text-xs">Guide colour</Label>
+                        <GuideColorPicker disabled={locked} value={display.guideColor} onChange={(c) => setDisplay((d) => ({ ...d, guideColor: c }))} />
+                      </div>
                     </div>
                   )}
                 </fieldset>
@@ -808,7 +813,7 @@ export function RunSetupPage({ onNavigate }: { onNavigate: (p: Page) => void }) 
         effective={effectiveControls}
         onChange={setCameraControls}
         locked={locked}
-        centerGuide={{ enabled: live.centerGuideEnabled, percent: live.centerGuidePercent }}
+        centerGuide={{ enabled: live.centerGuideEnabled, percent: live.centerGuidePercent, color: display.guideColor }}
       />
 
       <CameraCheckDialog open={checkOpen} onOpenChange={setCheckOpen} camera={camRequestWithControls} />

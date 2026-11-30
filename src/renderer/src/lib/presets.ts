@@ -28,6 +28,8 @@ export interface DisplaySettings {
   showBoxes: boolean;
   showPolygons: boolean;
   showLabels: boolean;
+  /** Colour of the dashed centre guide (pick one that contrasts with the part/background). */
+  guideColor: string;
 }
 
 export const DEFAULT_LIVE: LiveSettings = {
@@ -39,7 +41,16 @@ export const DEFAULT_LIVE: LiveSettings = {
   centerGuidePercent: 40,
 };
 
-export const DEFAULT_DISPLAY: DisplaySettings = { showBoxes: true, showPolygons: true, showLabels: true };
+export const GUIDE_COLORS = [
+  { value: "#facc15", label: "Yellow" },
+  { value: "#22d3ee", label: "Cyan" },
+  { value: "#e879f9", label: "Magenta" },
+  { value: "#fb923c", label: "Orange" },
+  { value: "#ffffff", label: "White" },
+  { value: "#000000", label: "Black" },
+] as const;
+
+export const DEFAULT_DISPLAY: DisplaySettings = { showBoxes: true, showPolygons: true, showLabels: true, guideColor: GUIDE_COLORS[0].value };
 
 const KEY = "station.presets.v1";
 const LAST_KEY = "station.lastConfig.v1";

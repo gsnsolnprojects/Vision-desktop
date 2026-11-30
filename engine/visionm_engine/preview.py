@@ -59,6 +59,11 @@ class Preview:
         self.capture.start()
         self._thread.start()
 
+    def latest_image(self):
+        """Newest full-resolution camera frame (for dataset capture), or None before the first frame."""
+        frame = self._frames.peek()
+        return None if frame is None else frame.image.copy()
+
     def keepalive(self) -> None:
         self._last_keepalive = time.monotonic()
 

@@ -13,6 +13,7 @@ from .detectors import Detector, create_detector, is_rfdetr
 from .tensorrt_opt import TensorRtOptimizer, engine_info, engine_paths, tensorrt_version
 from .gpu import live_stats, resolve_device, system_info
 from .model_store import ModelStore, ModelStoreError, meta_to_json
+from .datasets import BuildJob, BuildRequest, DatasetError, DatasetStore, TrainingManager, new_build_id, run_build
 from .pipeline import Run
 from .preview import Preview
 from .maintenance import StorageMaintainer
@@ -36,6 +37,9 @@ class Station:
         self.data_dir = data_dir
         self.models = ModelStore(data_dir)
         self.runs = RunStore(data_dir)
+        self.datasets = DatasetStore(data_dir)
+        self.training = TrainingManager(self.datasets, data_dir, self._register_trained_model)
+        self._builds: dict[str, BuildJob] = {}
         self.sync = SyncWorker(self.runs)
         self.sync.start()
         self.storage = StorageMaintainer(self.runs, data_dir, uploads_enabled=lambda: self.sync.enabled)
@@ -81,8 +85,15 @@ class Station:
             "run": self._run_status(run) if run else None,
             "sync": self.sync.status(),
             "preview": self._preview.status() if self._preview and self._preview.alive else None,
+            "training": self._training_status(),
             "storage": self.storage.status(),
         }
+
+    def _training_status(self) -> dict | None:
+        j = self.training.active
+        if not j:
+            return None
+        return {"id": j.id, "datasetId": j.ds_id, "status": j.status, "epoch": j.epoch, "epochs": j.epochs, "message": j.message}
 
     def _gpu_status(self) -> dict:
         """GPU in use (or the default one when idle) plus live health."""
@@ -211,7 +222,59 @@ class Station:
                 p.stop()
                 self._preview = None
 
+    # ---------- datasets / training ----------
+
+    def _register_trained_model(self, best: Path, name: str, classes: list[str], metrics: dict) -> str:
+        meta = self.models.import_file(best, name=name, model_type="YOLO")
+        self.models.update_meta(meta.id, class_names=classes or meta.class_names, metrics=metrics)
+        return meta.id
+
+    def capture_to_dataset(self, ds_id: str) -> dict:
+        p = self._preview
+        img = p.latest_image() if p and p.alive else None
+        if img is None:
+            raise StationError("Start the camera preview first.", 409)
+        return self.datasets.add_image(ds_id, img)
+
+    def start_build(self, ds_id: str, req: BuildRequest) -> dict:
+        if any(j.status == "running" and j.ds_id == ds_id for j in self._builds.values()):
+            raise StationError("A training set is already being built for this dataset.", 409)
+        self.datasets.dir(ds_id)  # 404 if missing
+        job = BuildJob(ds_id, new_build_id())
+        self._builds[job.id] = job
+        threading.Thread(target=run_build, args=(self.datasets, ds_id, req, job), name=f"build-{job.id}", daemon=True).start()
+        return job.to_json()
+
+    def build_job(self, job_id: str) -> dict:
+        job = self._builds.get(job_id)
+        if job is None:
+            raise StationError("Unknown job", 404)
+        return job.to_json()
+
+    def cancel_build(self, job_id: str) -> None:
+        job = self._builds.get(job_id)
+        if job:
+            job.cancel.set()
+
+    def start_training(self, ds_id: str, build_id: str, params: dict) -> dict:
+        if self._run is not None:
+            raise StationError("Stop the running inspection first: training needs the GPU.", 409)
+        try:
+            return self.training.start(ds_id, build_id, params).to_json()
+        except DatasetError as exc:
+            raise StationError(str(exc), exc.status) from exc
+
+    def resume_training(self, ds_id: str, train_id: str) -> dict:
+        if self._run is not None:
+            raise StationError("Stop the running inspection first: training needs the GPU.", 409)
+        try:
+            return self.training.resume(ds_id, train_id).to_json()
+        except DatasetError as exc:
+            raise StationError(str(exc), exc.status) from exc
+
     def start_run(self, req: StartRunRequest) -> dict:
+        if self.training.active:
+            raise StationError("A model is training on the GPU. Wait for it to finish or stop it first.", 409)
         self.stop_preview()  # a run needs the camera (and the GPU) to itself
         with self._lock:
             if self._state != "idle":
@@ -339,6 +402,7 @@ class Station:
 
     def shutdown(self) -> None:
         try:
+            self.training.cancel()  # never leave a trainer process running without the app; it can be resumed
             self.stop_preview()
             self.stop_run()
         finally:

@@ -62,6 +62,11 @@ class LatestSlot(Generic[T]):
         with self._cond:
             self._cond.notify_all()
 
+    def peek(self) -> T | None:
+        """Latest item without waiting."""
+        with self._cond:
+            return self._item
+
 
 class Ema:
     def __init__(self, alpha: float = 0.1) -> None:

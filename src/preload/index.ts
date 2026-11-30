@@ -21,6 +21,7 @@ const api: StationApi = {
   },
   dialog: {
     openModelFile: () => ipcRenderer.invoke("dialog:openModelFile"),
+    openImages: () => ipcRenderer.invoke("dialog:openImages"),
   },
   reports: {
     saveRunReport: (runId) => ipcRenderer.invoke("reports:saveRunReport", runId),

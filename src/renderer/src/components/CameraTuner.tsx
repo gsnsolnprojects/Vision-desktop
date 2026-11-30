@@ -23,7 +23,7 @@ interface Props {
   onChange(values: CameraControlValues | null): void;
   /** Locked preset: look only. */
   locked?: boolean;
-  centerGuide: { enabled: boolean; percent: number };
+  centerGuide: { enabled: boolean; percent: number; color: string };
 }
 
 /**
@@ -188,7 +188,7 @@ export function CameraTuner({ open, onClose, camera, controls, values, effective
 }
 
 /** Dashed centre guide in image coordinates — products must be fully inside it to be counted. */
-function drawGuide(ref: { current: { show: boolean; enabled: boolean; percent: number } }) {
+function drawGuide(ref: { current: { show: boolean; enabled: boolean; percent: number; color: string } }) {
   return (ctx: CanvasRenderingContext2D, header: PreviewHeader) => {
     const g = ref.current;
     if (!g.show || !g.enabled) return;
@@ -198,7 +198,8 @@ function drawGuide(ref: { current: { show: boolean; enabled: boolean; percent: n
     ctx.save();
     ctx.setLineDash([lw * 6, lw * 5]);
     ctx.lineWidth = lw;
-    ctx.strokeStyle = "rgba(255,255,255,0.75)";
+    ctx.strokeStyle = g.color;
+    ctx.globalAlpha = 0.85;
     ctx.strokeRect(header.width * m, header.height * m, header.width * r, header.height * r);
     ctx.restore();
   };

@@ -141,6 +141,18 @@ function registerIpc(): void {
     return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
   });
 
+  ipcMain.handle("dialog:openImages", async () => {
+    const res = await dialog.showOpenDialog(win!, {
+      title: "Import images",
+      properties: ["openFile", "multiSelections"],
+      filters: [
+        { name: "Images", extensions: ["jpg", "jpeg", "png", "bmp", "tif", "tiff", "webp"] },
+        { name: "All files", extensions: ["*"] },
+      ],
+    });
+    return res.canceled ? [] : res.filePaths;
+  });
+
   ipcMain.handle("reports:saveRunReport", async (_e, runId: string) => {
     if (!/^[\w-]+$/.test(runId)) return { saved: false, error: "Invalid run id" };
     const res = await dialog.showSaveDialog(win!, {

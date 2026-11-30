@@ -5,6 +5,7 @@ import { AnalyticsView } from "@/components/AnalyticsView";
 import { RunFinishedDialog } from "@/components/RunFinishedDialog";
 import { LiveCameraSettings } from "@/components/LiveCameraSettings";
 import { DefectThumb } from "@/components/DefectThumb";
+import { GuideColorPicker } from "@/components/GuideColorPicker";
 import { LiveCanvas } from "@/components/LiveCanvas";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -233,7 +234,13 @@ export function LivePage({ onNavigate }: { onNavigate: (p: Page) => void }) {
               </div>
               <Row label="Centre guide" checked={live.centerGuideEnabled} onChange={(v) => updateLive({ centerGuideEnabled: v })} />
               {live.centerGuideEnabled && (
-                <Slider min={40} max={95} step={1} value={[live.centerGuidePercent]} onValueChange={([v]) => updateLive({ centerGuidePercent: v })} />
+                <>
+                  <Slider min={40} max={95} step={1} value={[live.centerGuidePercent]} onValueChange={([v]) => updateLive({ centerGuidePercent: v })} />
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs">Guide colour</Label>
+                    <GuideColorPicker value={display.guideColor} onChange={(c) => updateDisplay({ guideColor: c })} />
+                  </div>
+                </>
               )}
               <Row label="Defect logging" checked={live.defectLoggingEnabled} disabled={!live.verdictEnabled} onChange={(v) => updateLive({ defectLoggingEnabled: v })} />
               <Row label="Boxes" checked={display.showBoxes} onChange={(v) => updateDisplay({ showBoxes: v })} />

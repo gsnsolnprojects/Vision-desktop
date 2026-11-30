@@ -23,6 +23,16 @@ from .cameras import list_cameras
 from .detectors import preload_runtime
 from .exporter import build_run_report
 from .model_store import ModelStoreError, meta_to_json
+from .datasets import AUGMENTATIONS, BuildRequest, DatasetError, list_builds, preview_samples, split_preview
+from .schemas import (
+    AugmentationChoice,
+    BuildStartRequest,
+    DatasetCreateRequest,
+    ImportImagesRequest,
+    LabelsRequest,
+    NameRequest,
+    TrainStartRequest,
+)
 from .schemas import CameraCheckRequest, CameraControlsRequest, PreviewStartRequest, ImportModelRequest, LibraryModelInfo, LiveSettingsPatch, RunMetaPatch, SessionRequest, StartRunRequest, StorageConfig
 from .station import Station, StationError
 
@@ -102,7 +112,7 @@ def create_app(data_dir: Path, token: str) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=r"^(null|http://localhost:\d+|http://127\.0\.0\.1:\d+)$",
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["x-engine-token", "content-type"],
     )
 
@@ -116,6 +126,10 @@ def create_app(data_dir: Path, token: str) -> FastAPI:
 
     @app.exception_handler(StationError)
     async def _station_error(_: Request, exc: StationError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status, content={"error": str(exc)})
+
+    @app.exception_handler(DatasetError)
+    async def _dataset_error(_: Request, exc: DatasetError) -> JSONResponse:
         return JSONResponse(status_code=exc.status, content={"error": str(exc)})
 
     @app.exception_handler(ModelStoreError)
@@ -183,6 +197,134 @@ def create_app(data_dir: Path, token: str) -> FastAPI:
             camera_id=resolve_camera_id(c.camera_id, c.camera_name), width=c.width, height=c.height, fps=c.fps, pixel_format=c.pixel_format, controls=c.settings_controls()
         )
         return check_camera(settings, c.camera_name)
+
+    # ---------- datasets ----------
+
+    ds = station.datasets
+
+    @app.get("/datasets", dependencies=[Depends(auth)])
+    def datasets_list() -> dict:
+        return {"datasets": ds.list()}
+
+    @app.post("/datasets", dependencies=[Depends(auth)])
+    def dataset_create(body: DatasetCreateRequest) -> dict:
+        return {"dataset": ds.create(body.name, body.classes)}
+
+    @app.get("/datasets/{ds_id}", dependencies=[Depends(auth)])
+    def dataset_get(ds_id: str) -> dict:
+        return {"dataset": ds.summary(ds_id), "classCounts": ds.class_counts(ds_id)}
+
+    @app.patch("/datasets/{ds_id}", dependencies=[Depends(auth)])
+    def dataset_rename(ds_id: str, body: NameRequest) -> dict:
+        return {"dataset": ds.rename(ds_id, body.name)}
+
+    @app.delete("/datasets/{ds_id}", dependencies=[Depends(auth)])
+    def dataset_delete(ds_id: str) -> dict:
+        active = station.training.active
+        if active and active.ds_id == ds_id:
+            raise StationError("This dataset is training. Stop the training first.", 409)
+        ds.delete(ds_id)
+        return {"ok": True}
+
+    @app.post("/datasets/{ds_id}/classes", dependencies=[Depends(auth)])
+    def class_add(ds_id: str, body: NameRequest) -> dict:
+        return {"dataset": ds.add_class(ds_id, body.name)}
+
+    @app.patch("/datasets/{ds_id}/classes/{index}", dependencies=[Depends(auth)])
+    def class_rename(ds_id: str, index: int, body: NameRequest) -> dict:
+        return {"dataset": ds.rename_class(ds_id, index, body.name)}
+
+    @app.delete("/datasets/{ds_id}/classes/{index}", dependencies=[Depends(auth)])
+    def class_delete(ds_id: str, index: int) -> dict:
+        return {"dataset": ds.delete_class(ds_id, index)}
+
+    @app.get("/datasets/{ds_id}/images", dependencies=[Depends(auth)])
+    def images_list(ds_id: str) -> dict:
+        return {"images": ds.list_images(ds_id)}
+
+    @app.post("/datasets/{ds_id}/capture", dependencies=[Depends(auth)])
+    def image_capture(ds_id: str) -> dict:
+        return {"image": station.capture_to_dataset(ds_id)}
+
+    @app.post("/datasets/{ds_id}/import", dependencies=[Depends(auth)])
+    def images_import(ds_id: str, body: ImportImagesRequest) -> dict:
+        return ds.import_files(ds_id, body.paths)
+
+    @app.get("/datasets/{ds_id}/images/{img_id}/file", dependencies=[Depends(auth)])
+    def image_file(ds_id: str, img_id: str, thumb: bool = False) -> FileResponse:
+        return FileResponse(ds.image_path(ds_id, img_id, thumb), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+    @app.delete("/datasets/{ds_id}/images/{img_id}", dependencies=[Depends(auth)])
+    def image_delete(ds_id: str, img_id: str) -> dict:
+        ds.delete_image(ds_id, img_id)
+        return {"ok": True}
+
+    @app.get("/datasets/{ds_id}/images/{img_id}/labels", dependencies=[Depends(auth)])
+    def labels_get(ds_id: str, img_id: str) -> dict:
+        return ds.get_labels(ds_id, img_id)
+
+    @app.put("/datasets/{ds_id}/images/{img_id}/labels", dependencies=[Depends(auth)])
+    def labels_put(ds_id: str, img_id: str, body: LabelsRequest) -> dict:
+        return ds.put_labels(ds_id, img_id, None if body.boxes is None else [b.model_dump() for b in body.boxes])
+
+    @app.get("/augmentations", dependencies=[Depends(auth)])
+    def augmentation_list() -> dict:
+        return {"augmentations": [{"key": k, "label": v[0], "description": v[1], "default": v[2]} for k, v in AUGMENTATIONS.items()]}
+
+    @app.post("/datasets/{ds_id}/augment/preview", dependencies=[Depends(auth)])
+    def augment_preview(ds_id: str, body: AugmentationChoice) -> dict:
+        import base64
+
+        from .annotate import encode_jpeg
+
+        imgs = preview_samples(ds, ds_id, body.augmentations, count=6)
+        return {"samples": ["data:image/jpeg;base64," + base64.b64encode(encode_jpeg(i, 80)).decode() for i in imgs]}
+
+    @app.get("/datasets/{ds_id}/split-preview", dependencies=[Depends(auth)])
+    def dataset_split_preview(ds_id: str, valPercent: float = 20) -> dict:
+        return split_preview(ds, ds_id, max(0.0, min(50.0, valPercent)))
+
+    @app.get("/datasets/{ds_id}/builds", dependencies=[Depends(auth)])
+    def builds_list(ds_id: str) -> dict:
+        return {"builds": list_builds(ds, ds_id)}
+
+    @app.post("/datasets/{ds_id}/builds", dependencies=[Depends(auth)])
+    def build_start(ds_id: str, body: BuildStartRequest) -> dict:
+        req = BuildRequest(val_percent=body.val_percent, target_train=body.target_train, augmentations=body.augmentations, seed=body.seed)
+        return {"job": station.start_build(ds_id, req)}
+
+    @app.get("/jobs/build/{job_id}", dependencies=[Depends(auth)])
+    def build_status(job_id: str) -> dict:
+        return {"job": station.build_job(job_id)}
+
+    @app.post("/jobs/build/{job_id}/cancel", dependencies=[Depends(auth)])
+    def build_cancel(job_id: str) -> dict:
+        station.cancel_build(job_id)
+        return {"ok": True}
+
+    @app.get("/datasets/{ds_id}/trainings", dependencies=[Depends(auth)])
+    def trainings_list(ds_id: str) -> dict:
+        return {"trainings": station.training.list_trainings(ds_id)}
+
+    @app.post("/datasets/{ds_id}/trainings", dependencies=[Depends(auth)])
+    def training_start(ds_id: str, body: TrainStartRequest) -> dict:
+        params = body.model_dump(by_alias=True)
+        build_id = params.pop("buildId")
+        return {"job": station.start_training(ds_id, build_id, params)}
+
+    @app.post("/datasets/{ds_id}/trainings/{train_id}/resume", dependencies=[Depends(auth)])
+    def training_resume(ds_id: str, train_id: str) -> dict:
+        return {"job": station.resume_training(ds_id, train_id)}
+
+    @app.get("/training", dependencies=[Depends(auth)])
+    def training_current() -> dict:
+        j = station.training.current()
+        return {"job": j.to_json() if j else None}
+
+    @app.post("/training/stop", dependencies=[Depends(auth)])
+    def training_stop() -> dict:
+        station.training.cancel()
+        return {"ok": True}
 
     @app.get("/cameras/modes", dependencies=[Depends(auth)])
     def camera_mode_list(camera_id: str = Query(alias="cameraId"), name: str | None = None) -> dict:

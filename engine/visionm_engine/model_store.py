@@ -106,6 +106,14 @@ class ModelStore:
             raise ModelStoreError(f"Model {model_id} is not on this station")
         return meta, d / meta.file_name
 
+    def update_meta(self, model_id: str, **fields) -> None:
+        d = self.root / _safe_id(model_id)
+        meta = self._read_meta(d)
+        if meta:
+            for k, v in fields.items():
+                setattr(meta, k, v)
+            self._write_meta(d, meta)
+
     def update_class_names(self, model_id: str, names: list[str]) -> None:
         d = self.root / _safe_id(model_id)
         meta = self._read_meta(d)

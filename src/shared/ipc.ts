@@ -73,6 +73,8 @@ export interface StationApi {
   };
   dialog: {
     openModelFile(): Promise<string | null>;
+    /** Multi-select image files for dataset import. */
+    openImages(): Promise<string[]>;
   };
   reports: {
     saveRunReport(runId: string): Promise<{ saved: boolean; path?: string; error?: string }>;

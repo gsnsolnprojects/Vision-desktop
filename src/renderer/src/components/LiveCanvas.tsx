@@ -70,7 +70,8 @@ export function LiveCanvas(props: Props) {
         const m = (1 - r) / 2;
         ctx.save();
         ctx.setLineDash([10 * dpr, 8 * dpr]);
-        ctx.strokeStyle = header.productInRegion ? "rgba(34,197,94,0.9)" : "rgba(255,255,255,0.6)";
+        ctx.strokeStyle = header.productInRegion ? "rgba(34,197,94,0.9)" : p.display.guideColor;
+        ctx.globalAlpha = header.productInRegion ? 1 : 0.85;
         ctx.lineWidth = lw;
         ctx.strokeRect(X(iw * m), Y(ih * m), iw * r * scale, ih * r * scale);
         ctx.restore();

@@ -149,6 +149,11 @@ class ImportImagesRequest(ApiModel):
     paths: list[str] = Field(..., max_length=5000)
 
 
+class DatasetExportRequest(ApiModel):
+    path: str = Field(..., max_length=1000)  # .zip chosen in the app's Save dialog
+    labelled_only: bool = False
+
+
 class AugmentationChoice(ApiModel):
     augmentations: dict[str, bool] = Field(default_factory=dict)
 

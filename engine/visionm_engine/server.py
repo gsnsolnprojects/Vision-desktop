@@ -28,6 +28,7 @@ from .schemas import (
     AugmentationChoice,
     BuildStartRequest,
     DatasetCreateRequest,
+    DatasetExportRequest,
     ImportImagesRequest,
     LabelsRequest,
     NameRequest,
@@ -249,6 +250,12 @@ def create_app(data_dir: Path, token: str) -> FastAPI:
     @app.post("/datasets/{ds_id}/import", dependencies=[Depends(auth)])
     def images_import(ds_id: str, body: ImportImagesRequest) -> dict:
         return ds.import_files(ds_id, body.paths)
+
+    @app.post("/datasets/{ds_id}/export", dependencies=[Depends(auth)])
+    def dataset_export(ds_id: str, body: DatasetExportRequest) -> dict:
+        if not body.path.lower().endswith(".zip"):
+            raise DatasetError("The download must be a .zip file.")
+        return ds.export_zip(ds_id, Path(body.path), body.labelled_only)
 
     @app.get("/datasets/{ds_id}/images/{img_id}/file", dependencies=[Depends(auth)])
     def image_file(ds_id: str, img_id: str, thumb: bool = False) -> FileResponse:

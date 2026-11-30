@@ -130,3 +130,30 @@ def test_split_gives_every_class_its_share_of_validation():
     assert sum(1 for _, bx in val if any(x.cls == 1 for x in bx)) == 1
     assert sum(1 for _, bx in train if any(x.cls == 1 for x in bx)) == 2
     assert split_items(rare, 0, 2, random.Random(1))[0] == []
+
+
+def test_export_zip_is_standard_yolo(tmp_path):
+    import zipfile
+
+    s = DatasetStore(tmp_path / "data")
+    ds = s.create("Caps", ["cap", "crack"])["id"]
+    with pytest.raises(DatasetError):
+        s.export_zip(ds, tmp_path / "empty.zip")  # no photos yet
+    img, box = img_with_box()
+    a, b, c = (s.add_image(ds, img)["id"] for _ in range(3))
+    s.put_labels(ds, a, [box.to_json()])
+    s.put_labels(ds, b, [])  # labelled, no objects
+    # c stays unlabelled
+    out = s.export_zip(ds, tmp_path / "out" / "caps.zip")
+    assert out["images"] == 3 and out["labelled"] == 2
+    with zipfile.ZipFile(out["path"]) as z:
+        names = set(z.namelist())
+        assert {f"images/{i}.jpg" for i in (a, b, c)} <= names
+        assert f"labels/{a}.txt" in names and f"labels/{b}.txt" in names and f"labels/{c}.txt" not in names
+        assert z.read(f"labels/{b}.txt") == b""
+        assert z.read("classes.txt").decode().split() == ["cap", "crack"]
+        y = z.read("data.yaml").decode()
+        assert "nc: 2" in y and '0: "cap"' in y
+    only = s.export_zip(ds, tmp_path / "lab.zip", labelled_only=True)
+    assert only["images"] == 2
+    assert not (tmp_path / "out" / "caps.zip.part").exists()

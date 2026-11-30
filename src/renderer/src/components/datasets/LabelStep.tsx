@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import type { DatasetImage, DatasetSummary, LabelBox } from "@/lib/engine";
 import { useStation } from "@/lib/station";
+import { DownloadDatasetButton } from "./DownloadDatasetButton";
 import { cn, errorMessage } from "@/lib/utils";
 
 const COLORS = ["#22c55e", "#ef4444", "#3b82f6", "#f59e0b", "#a855f7", "#14b8a6", "#ec4899", "#84cc16", "#f97316", "#06b6d4"];
@@ -568,6 +569,7 @@ export function LabelStep({ dataset, onChanged, onNext }: { dataset: DatasetSumm
               Next unlabelled (U)
             </Button>
           )}
+          <DownloadDatasetButton dataset={dataset} labelledOnly count={labelledCount} beforeExport={flush} />
           <Button className="w-full" onClick={() => void flush().then(onNext)} disabled={!allDone} title={allDone ? undefined : "Label every photo first"}>
             Next: Augment <ArrowRight className="ml-2 h-4 w-4" />
           </Button>

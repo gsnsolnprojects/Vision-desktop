@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { CameraInfo, DatasetImage, DatasetSummary, StartRunRequest } from "@/lib/engine";
 import { listPresets, loadLastConfig } from "@/lib/presets";
 import { useStation } from "@/lib/station";
+import { DownloadDatasetButton } from "./DownloadDatasetButton";
 import { usePreviewStream } from "@/lib/usePreviewStream";
 import { cn, errorMessage } from "@/lib/utils";
 
@@ -232,7 +233,8 @@ export function CaptureStep({ dataset, onChanged, onNext }: { dataset: DatasetSu
           </p>
         </div>
 
-        <div className="border-t p-4">
+        <div className="space-y-2 border-t p-4">
+          <DownloadDatasetButton dataset={dataset} labelledOnly={false} count={count} />
           <Button className="w-full" onClick={onNext} disabled={count === 0}>
             Next: Label <ArrowRight className="ml-2 h-4 w-4" />
           </Button>

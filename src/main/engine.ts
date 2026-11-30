@@ -209,8 +209,14 @@ export class EngineManager extends EventEmitter {
   }
 
   /** Authenticated GET against the engine from the main process (e.g. report download). */
-  async fetchEngine(path: string): Promise<Response> {
+  async fetchEngine(path: string, init?: { method?: string; body?: unknown }): Promise<Response> {
     if (!this.port) throw new Error("Engine is not running");
-    return fetch(`http://127.0.0.1:${this.port}${path}`, { headers: { "x-engine-token": this.token } });
+    const headers: Record<string, string> = { "x-engine-token": this.token };
+    if (init?.body !== undefined) headers["Content-Type"] = "application/json";
+    return fetch(`http://127.0.0.1:${this.port}${path}`, {
+      method: init?.method ?? "GET",
+      headers,
+      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    });
   }
 }

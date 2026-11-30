@@ -26,6 +26,9 @@ const api: StationApi = {
   reports: {
     saveRunReport: (runId) => ipcRenderer.invoke("reports:saveRunReport", runId),
   },
+  datasets: {
+    exportZip: (dsId, name, labelledOnly) => ipcRenderer.invoke("datasets:export", dsId, name, labelledOnly),
+  },
   app: {
     info: () => ipcRenderer.invoke("app:info"),
     openLogs: () => ipcRenderer.invoke("app:openLogs"),

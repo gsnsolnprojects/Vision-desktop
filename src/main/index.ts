@@ -171,6 +171,27 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("datasets:export", async (_e, dsId: string, name: string, labelledOnly: boolean) => {
+    if (!/^[\w-]+$/.test(dsId)) return { saved: false, error: "Invalid dataset id" };
+    const safe = (name || "dataset").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim() || "dataset";
+    const res = await dialog.showSaveDialog(win!, {
+      title: labelledOnly ? "Download labelled dataset" : "Download dataset",
+      defaultPath: join(app.getPath("downloads"), `${safe}${labelledOnly ? "-labelled" : ""}.zip`),
+      filters: [{ name: "ZIP file", extensions: ["zip"] }],
+    });
+    if (res.canceled || !res.filePath) return { saved: false };
+    const path = res.filePath.toLowerCase().endsWith(".zip") ? res.filePath : `${res.filePath}.zip`;
+    try {
+      const r = await engine.fetchEngine(`/datasets/${dsId}/export`, { method: "POST", body: { path, labelledOnly } });
+      const data = (await r.json().catch(() => ({}))) as { images?: number; labelled?: number; error?: string };
+      if (!r.ok) return { saved: false, error: data.error ?? `Engine returned ${r.status}` };
+      shell.showItemInFolder(path);
+      return { saved: true, path, images: data.images, labelled: data.labelled };
+    } catch (err) {
+      return { saved: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
   ipcMain.handle("app:info", (): AppInfo => ({
     version: app.getVersion(),
     dataDir,

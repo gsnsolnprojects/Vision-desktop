@@ -21,6 +21,7 @@ import shutil
 import threading
 import time
 import uuid
+import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -326,3 +327,43 @@ class DatasetStore:
                 if 0 <= b.cls < len(counts):
                     counts[b.cls] += 1
         return {"classes": meta["classes"], "boxes": counts}
+
+    def export_zip(self, ds_id: str, dest: Path, labelled_only: bool = False) -> dict:
+        """Write the dataset as a standard YOLO ZIP (images/, labels/, data.yaml, classes.txt).
+
+        Unlabelled photos get no label file (same convention as inside the dataset);
+        "no objects" photos get an empty one.
+        """
+        d = self.dir(ds_id)
+        meta = self.read_meta(ds_id)
+        classes = list(meta["classes"])
+        images = sorted((d / "images").glob("*.jpg"))
+        if labelled_only:
+            images = [p for p in images if (d / "labels" / f"{p.stem}.txt").is_file()]
+        if not images:
+            raise DatasetError("Nothing to download yet: " + ("label some photos first." if labelled_only else "capture or import some photos first."))
+        names = "\n".join(f"  {i}: {json.dumps(c)}" for i, c in enumerate(classes))
+        data_yaml = (
+            f"# {meta['name']} - exported from Vision-M Station {now_iso()}\n"
+            "path: .\ntrain: images\nval: images\n"
+            f"nc: {len(classes)}\nnames:\n{names}\n"
+        )
+        dest = Path(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + ".part")
+        labelled = 0
+        try:
+            with zipfile.ZipFile(tmp, "w") as z:
+                for p in images:
+                    z.write(p, f"images/{p.name}", compress_type=zipfile.ZIP_STORED)  # JPEGs don't compress further
+                    lbl = d / "labels" / f"{p.stem}.txt"
+                    if lbl.is_file():
+                        z.write(lbl, f"labels/{p.stem}.txt", compress_type=zipfile.ZIP_DEFLATED)
+                        labelled += 1
+                z.writestr("data.yaml", data_yaml, compress_type=zipfile.ZIP_DEFLATED)
+                z.writestr("classes.txt", "\n".join(classes) + ("\n" if classes else ""), compress_type=zipfile.ZIP_DEFLATED)
+            tmp.replace(dest)
+        except OSError as exc:
+            tmp.unlink(missing_ok=True)
+            raise DatasetError(f"Could not save the file: {exc}", 500) from exc
+        return {"path": str(dest), "images": len(images), "labelled": labelled, "sizeBytes": dest.stat().st_size}

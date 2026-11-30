@@ -21,18 +21,25 @@ const MIN_FREE_BYTES = 12 * 1024 ** 3; // download + unpacked runtime + headroom
 /** Folder name of the offline runtime pack (all pinned wheels), made with `pip wheel --no-deps -r requirements.lock`. */
 export const OFFLINE_PACK_NAME = "VisionM-Runtime-Wheels";
 
-/** Looks for the offline pack at the root of any drive (USB stick), in Desktop / Downloads / Documents, or next to the app. */
+/** Folder the pack is shipped in (installer + guide + wheels), e.g. E:\VisionM-Offline-Pack\VisionM-Runtime-Wheels. */
+export const OFFLINE_FOLDER_NAME = "VisionM-Offline-Pack";
+
+/**
+ * Looks for the offline pack at the root of any drive (USB stick), in Desktop / Downloads / Documents, or next to
+ * the app, either directly or inside a VisionM-Offline-Pack folder.
+ */
 export function findOfflinePack(): string | null {
-  const places: string[] = [];
+  const bases: string[] = [];
   for (const d of ["desktop", "downloads", "documents"] as const) {
     try {
-      places.push(join(app.getPath(d), OFFLINE_PACK_NAME));
+      bases.push(app.getPath(d));
     } catch {
       /* folder not available */
     }
   }
-  places.push(join(dirname(app.getPath("exe")), OFFLINE_PACK_NAME));
-  for (let c = 67; c <= 90; c++) places.push(`${String.fromCharCode(c)}:\\${OFFLINE_PACK_NAME}`); // C: .. Z:
+  bases.push(dirname(app.getPath("exe")));
+  for (let c = 67; c <= 90; c++) bases.push(`${String.fromCharCode(c)}:\\`); // C: .. Z:
+  const places = bases.flatMap((b) => [join(b, OFFLINE_FOLDER_NAME, OFFLINE_PACK_NAME), join(b, OFFLINE_PACK_NAME)]);
   for (const p of places) {
     try {
       if (existsSync(p) && readdirSync(p).some((f) => /^torch-.*\.whl$/i.test(f))) return p;

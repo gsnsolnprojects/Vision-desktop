@@ -157,3 +157,75 @@ def test_export_zip_is_standard_yolo(tmp_path):
     only = s.export_zip(ds, tmp_path / "lab.zip", labelled_only=True)
     assert only["images"] == 2
     assert not (tmp_path / "out" / "caps.zip.part").exists()
+
+
+def _write_jpg(path, img):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(path), img)
+
+
+def test_load_roboflow_style_folder(tmp_path):
+    from visionm_engine.datasets import load_yolo_dataset
+
+    src = tmp_path / "Blister v3"
+    img, box = img_with_box()
+    for split, n in (("train", 3), ("valid", 1)):
+        for i in range(n):
+            _write_jpg(src / split / "images" / f"p{i}.jpg", img)
+    (src / "train" / "labels").mkdir(parents=True)
+    (src / "valid" / "labels").mkdir(parents=True)
+    (src / "train" / "labels" / "p0.txt").write_text(f"1 {box.cx} {box.cy} {box.w} {box.h}\n")
+    (src / "train" / "labels" / "p1.txt").write_text("0 0.1 0.1 0.3 0.1 0.3 0.4 0.1 0.4\n")  # polygon
+    (src / "valid" / "labels" / "p0.txt").write_text("")  # labelled, nothing in it
+    # train/p2 has no label -> unlabelled
+    (src / "data.yaml").write_text("train: ../train/images\nval: ../valid/images\nnc: 2\nnames: {0: good, 1: crack}\n")
+
+    s = DatasetStore(tmp_path / "data")
+    r = load_yolo_dataset(s, src)
+    assert (r["images"], r["labelled"], r["boxes"]) == (4, 3, 2)
+    assert r["classes"] == ["good", "crack"]
+    summary = r["dataset"]
+    assert summary["name"] == "Blister v3" and summary["imageCount"] == 4 and summary["labelledCount"] == 3
+    poly = [b for i in s.list_images(summary["id"]) for b in s.get_labels(summary["id"], i["id"])["boxes"] if b["cls"] == 0]
+    assert poly and abs(poly[0]["w"] - 0.2) < 1e-3 and abs(poly[0]["h"] - 0.3) < 1e-3
+    assert not [p for p in (tmp_path / "data" / "datasets").iterdir() if p.name.startswith("load_")]
+
+
+def test_load_round_trips_station_zip_and_unknown_classes(tmp_path):
+    from visionm_engine.datasets import load_yolo_dataset
+
+    s = DatasetStore(tmp_path / "data")
+    ds = s.create("Caps", ["cap", "crack"])["id"]
+    img, box = img_with_box()
+    a = s.add_image(ds, img)["id"]
+    s.add_image(ds, img)
+    s.put_labels(ds, a, [box.to_json(), {**box.to_json(), "cls": 1}])
+    z = s.export_zip(ds, tmp_path / "caps.zip")["path"]
+    r = load_yolo_dataset(s, z, "Caps again")
+    assert (r["images"], r["labelled"], r["boxes"], r["classes"]) == (2, 1, 2, ["cap", "crack"])
+    assert r["dataset"]["name"] == "Caps again"
+
+    flat = tmp_path / "flat"
+    _write_jpg(flat / "x.jpg", img)
+    (flat / "x.txt").write_text("3 0.5 0.5 0.2 0.2\n")  # no class names anywhere
+    r = load_yolo_dataset(s, flat)
+    assert r["classes"] == ["class_0", "class_1", "class_2", "class_3"] and r["labelled"] == 1
+
+
+def test_load_rejects_bad_input(tmp_path):
+    import zipfile
+
+    from visionm_engine.datasets import load_yolo_dataset
+
+    s = DatasetStore(tmp_path / "data")
+    with pytest.raises(DatasetError):
+        load_yolo_dataset(s, tmp_path / "missing")
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(DatasetError):
+        load_yolo_dataset(s, tmp_path / "empty")
+    evil = tmp_path / "evil.zip"
+    with zipfile.ZipFile(evil, "w") as zf:
+        zf.writestr("../escape.txt", "x")
+    with pytest.raises(DatasetError):
+        load_yolo_dataset(s, evil)
+    assert not (tmp_path / "data" / "escape.txt").exists() and s.list() == []

@@ -171,6 +171,23 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("datasets:load", async (_e, kind: "folder" | "zip") => {
+    const res = await dialog.showOpenDialog(win!, {
+      title: kind === "folder" ? "Choose the dataset folder" : "Choose the dataset ZIP",
+      properties: kind === "folder" ? ["openDirectory"] : ["openFile"],
+      filters: kind === "zip" ? [{ name: "ZIP file", extensions: ["zip"] }] : undefined,
+    });
+    if (res.canceled || res.filePaths.length === 0) return { loaded: false };
+    try {
+      const r = await engine.fetchEngine("/datasets/load", { method: "POST", body: { path: res.filePaths[0] } });
+      const data = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!r.ok) return { loaded: false, error: (data.error as string) ?? `Engine returned ${r.status}` };
+      return { loaded: true, ...data };
+    } catch (err) {
+      return { loaded: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
   ipcMain.handle("datasets:export", async (_e, dsId: string, name: string, labelledOnly: boolean) => {
     if (!/^[\w-]+$/.test(dsId)) return { saved: false, error: "Invalid dataset id" };
     const safe = (name || "dataset").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim() || "dataset";

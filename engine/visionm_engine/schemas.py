@@ -149,6 +149,11 @@ class ImportImagesRequest(ApiModel):
     paths: list[str] = Field(..., max_length=5000)
 
 
+class DatasetLoadRequest(ApiModel):
+    path: str = Field(..., max_length=1000)  # folder or .zip chosen in the app's Open dialog
+    name: str | None = Field(None, max_length=60)
+
+
 class DatasetExportRequest(ApiModel):
     path: str = Field(..., max_length=1000)  # .zip chosen in the app's Save dialog
     labelled_only: bool = False

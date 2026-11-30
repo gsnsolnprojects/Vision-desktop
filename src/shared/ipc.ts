@@ -80,6 +80,17 @@ export interface StationApi {
     saveRunReport(runId: string): Promise<{ saved: boolean; path?: string; error?: string }>;
   };
   datasets: {
+    /** Open dialog (folder or .zip), then the engine loads it as a new YOLO dataset. */
+    load(kind: "folder" | "zip"): Promise<{
+      loaded: boolean;
+      error?: string;
+      dataset?: { id: string; name: string };
+      images?: number;
+      labelled?: number;
+      boxes?: number;
+      classes?: string[];
+      skipped?: string[];
+    }>;
     /** Save dialog, then the engine writes a YOLO ZIP (images/, labels/, data.yaml, classes.txt). */
     exportZip(dsId: string, name: string, labelledOnly: boolean): Promise<{ saved: boolean; path?: string; images?: number; labelled?: number; error?: string }>;
   };

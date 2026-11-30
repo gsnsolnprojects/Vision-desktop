@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Camera, CheckCircle2, Database, Loader2, Plus, Sparkles, Tag, Trash2, Wand2 } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, Database, FileArchive, FolderOpen, FolderInput, Loader2, Plus, Sparkles, Tag, Trash2, Wand2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -32,6 +32,7 @@ export function DatasetsPage({ onNavigate }: { onNavigate: (p: Page) => void }) 
   const [loading, setLoading] = useState(false);
   const [openId, setOpenId] = useState<string | null>(() => localStorage.getItem(OPEN_KEY));
   const [creating, setCreating] = useState(false);
+  const [loadingDs, setLoadingDs] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!client) return;
@@ -67,9 +68,14 @@ export function DatasetsPage({ onNavigate }: { onNavigate: (p: Page) => void }) 
           <h1 className="text-2xl font-semibold">Datasets</h1>
           <p className="text-sm text-muted-foreground">Capture photos with this station's camera, label them, augment and train your own model — all on this PC.</p>
         </div>
-        <Button onClick={() => setCreating(true)} disabled={!client}>
-          <Plus className="mr-2 h-4 w-4" /> New dataset
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setLoadingDs(true)} disabled={!client}>
+            <FolderInput className="mr-2 h-4 w-4" /> Load dataset
+          </Button>
+          <Button onClick={() => setCreating(true)} disabled={!client}>
+            <Plus className="mr-2 h-4 w-4" /> New dataset
+          </Button>
+        </div>
       </div>
 
       {loading && list.length === 0 ? (
@@ -118,6 +124,16 @@ export function DatasetsPage({ onNavigate }: { onNavigate: (p: Page) => void }) 
         </div>
       )}
 
+      <LoadDatasetDialog
+        open={loadingDs}
+        onClose={() => setLoadingDs(false)}
+        onLoaded={(id) => {
+          setLoadingDs(false);
+          open(id);
+          void refresh();
+        }}
+      />
+
       <CreateDatasetDialog
         open={creating}
         onClose={() => setCreating(false)}
@@ -128,6 +144,66 @@ export function DatasetsPage({ onNavigate }: { onNavigate: (p: Page) => void }) 
         }}
       />
     </div>
+  );
+}
+
+function LoadDatasetDialog({ open, onClose, onLoaded }: { open: boolean; onClose(): void; onLoaded(id: string): void }) {
+  const [busy, setBusy] = useState<"folder" | "zip" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) setError(null);
+  }, [open]);
+
+  const load = async (kind: "folder" | "zip") => {
+    setBusy(kind);
+    setError(null);
+    try {
+      const r = await window.station.datasets.load(kind);
+      if (r.loaded && r.dataset) {
+        toast.success(`Loaded "${r.dataset.name}": ${r.images} photo(s), ${r.labelled} labelled, ${r.boxes} box(es)`, {
+          description: [`Classes: ${(r.classes ?? []).join(", ") || "none"}`, r.skipped?.length ? `Skipped ${r.skipped.length} unreadable file(s)` : ""].filter(Boolean).join(" · "),
+        });
+        onLoaded(r.dataset.id);
+      } else if (r.error) {
+        setError(r.error);
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Load dataset</DialogTitle>
+          <DialogDescription>
+            Load photos and their labels from this PC, in YOLO format: an <b>images</b> folder and a <b>labels</b> folder (.txt per photo), with class
+            names in <b>data.yaml</b> or <b>classes.txt</b>. Roboflow exports (train / valid / test) and datasets downloaded from this app work as they are.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3">
+          <Button variant="outline" className="h-20 flex-col gap-1" onClick={() => void load("folder")} disabled={!!busy}>
+            {busy === "folder" ? <Loader2 className="h-5 w-5 animate-spin" /> : <FolderOpen className="h-5 w-5" />}
+            Choose folder
+          </Button>
+          <Button variant="outline" className="h-20 flex-col gap-1" onClick={() => void load("zip")} disabled={!!busy}>
+            {busy === "zip" ? <Loader2 className="h-5 w-5 animate-spin" /> : <FileArchive className="h-5 w-5" />}
+            Choose ZIP file
+          </Button>
+        </div>
+        {busy && <p className="text-sm text-muted-foreground">Loading photos and labels… large datasets can take a minute.</p>}
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={!!busy}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

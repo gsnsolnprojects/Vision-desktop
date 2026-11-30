@@ -28,6 +28,7 @@ const api: StationApi = {
   },
   datasets: {
     exportZip: (dsId, name, labelledOnly) => ipcRenderer.invoke("datasets:export", dsId, name, labelledOnly),
+    load: (kind) => ipcRenderer.invoke("datasets:load", kind),
   },
   app: {
     info: () => ipcRenderer.invoke("app:info"),

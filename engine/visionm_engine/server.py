@@ -23,12 +23,13 @@ from .cameras import list_cameras
 from .detectors import preload_runtime
 from .exporter import build_run_report
 from .model_store import ModelStoreError, meta_to_json
-from .datasets import AUGMENTATIONS, BuildRequest, DatasetError, list_builds, preview_samples, split_preview
+from .datasets import AUGMENTATIONS, BuildRequest, DatasetError, list_builds, load_yolo_dataset, preview_samples, split_preview
 from .schemas import (
     AugmentationChoice,
     BuildStartRequest,
     DatasetCreateRequest,
     DatasetExportRequest,
+    DatasetLoadRequest,
     ImportImagesRequest,
     LabelsRequest,
     NameRequest,
@@ -250,6 +251,10 @@ def create_app(data_dir: Path, token: str) -> FastAPI:
     @app.post("/datasets/{ds_id}/import", dependencies=[Depends(auth)])
     def images_import(ds_id: str, body: ImportImagesRequest) -> dict:
         return ds.import_files(ds_id, body.paths)
+
+    @app.post("/datasets/load", dependencies=[Depends(auth)])
+    def dataset_load(body: DatasetLoadRequest) -> dict:
+        return load_yolo_dataset(ds, body.path, body.name)
 
     @app.post("/datasets/{ds_id}/export", dependencies=[Depends(auth)])
     def dataset_export(ds_id: str, body: DatasetExportRequest) -> dict:

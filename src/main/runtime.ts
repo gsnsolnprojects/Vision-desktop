@@ -141,10 +141,13 @@ export class RuntimeManager extends EventEmitter {
         this.update({ phase: "installing", message: "Installing AI components from the offline pack…", detail: pack });
         write(`Offline pack found: ${pack}`);
         try {
+          // Same pins without the lock file's index lines, so pip never tries the internet.
+          const offlineLock = join(this.root, "requirements.offline.txt");
+          writeFileSync(offlineLock, readFileSync(this.lockFile, "utf8").split(/\r?\n/).filter((l) => !/^\s*--(extra-)?index-url/.test(l)).join("\n"));
           await this.run(
             this.python,
             ["-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--progress-bar", "off", "--no-deps",
-              "--no-index", "--find-links", pack, "-r", this.lockFile],
+              "--no-index", "--find-links", pack, "-r", offlineLock],
             write,
             (line) => this.onPipLine(line),
           );
